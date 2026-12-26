@@ -20,6 +20,9 @@ def shape(points):
             return ""
         ratios.append(dist(points[i], points[i+3]) / length)
     index, middle, ring, little = ratios
+    if (min(index, middle) >= .9 and max(ring, little) < .86
+            and dist(points[8], points[12]) > .32 * dist(points[0], points[9])):
+        return "V"
     if index >= .92 and middle < .84 and max(ring, little) < .88:
         return "Index"
     if max(ratios) < .81 and dist(points[4], points[9]) < .8 * dist(points[0], points[9]):
@@ -34,19 +37,30 @@ class Gate:
         self.label = ""
         self.armed = False
         self.count = 0
+        self.confirmed = -1000
+        self.progress = 0
 
     def step(self, label, score, ms, geometry=""):
         if ms - self.last > 250 or not label or label == "Open_Palm":
             self.armed = False
             self.label = ""
         self.last = ms
+        self.progress = 0
         fallback = geometry == "Index" and label in ("None", "Pointing_Up")
         if fallback:
             label = "Pointing_Up"
-        if (not fallback and score < .80) or label not in ("Pointing_Up", "Victory") or geometry == "Fist":
+        victory = label == "Victory" and (score >= .80 or (geometry == "V" and score >= .65))
+        pointing = label == "Pointing_Up" and (fallback or score >= .80)
+        if geometry == "Fist" or not (pointing or victory):
+            # Freeze the cursor while the second finger unfolds. Only a
+            # confirmed V frame can finish a click, never an unknown frame.
+            if (self.armed and geometry != "Fist" and ms-self.confirmed <= 200
+                    and label in ("None", "Victory", "Pointing_Up")):
+                return
             self.label = ""
             self.armed = False
             return
+        self.confirmed = ms
         if label != self.label:
             self.label, self.start, self.count = label, ms, 0
         self.count += 1
@@ -55,9 +69,11 @@ class Gate:
         if label == "Pointing_Up" and ms - self.start >= (180 if fallback else 120):
             self.armed = True
             return "move"
-        if label == "Victory" and self.armed and ms - self.start >= 450:
-            self.armed = False
-            return "click"
+        if victory and self.armed:
+            self.progress = min(100, int((ms-self.start)*100/450), self.count*20)
+            if self.progress == 100:
+                self.armed = False
+                return "click"
 
 
 def model_file():
@@ -108,12 +124,12 @@ class Detector:
                 best = result.gestures[0][0]
                 label, score = best.category_name, best.score
         geometry = ""
-        if n == 1 and result.hand_world_landmarks and label in ("None", "Pointing_Up", "Closed_Fist"):
+        if n == 1 and result.hand_world_landmarks and label in ("None", "Pointing_Up", "Closed_Fist", "Victory"):
             geometry = shape([(p.x, p.y, p.z) for p in result.hand_world_landmarks[0]])
         action = self.gate.step(label, score, self.ms, geometry)
         self.clicks += int(action == "click")
         status = f"{label} {score:.0%}" if label else ("Dve ruky - pauza" if n else "Bez ruky")
-        geo = {"Index": "ukazovak", "Fist": "past"}.get(geometry, "-")
+        geo = {"Index": "ukazovak", "Fist": "past", "V": "V"}.get(geometry, "-")
         for y, line in ((58, f"{getattr(self, 'version', 'v2')} AI: {status} | tvar: {geo}"),
                         (84, f"Akcia: {action or '-'} | V: {self.clicks}")):
             cv2.putText(frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 0, 0), 4)

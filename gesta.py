@@ -1,11 +1,30 @@
 """Local MediaPipe gesture preview and optional AirCursor backend."""
 from pathlib import Path
+from math import dist
 import time
 import urllib.request
 import zipfile
 
 URL = ("https://storage.googleapis.com/mediapipe-models/gesture_recognizer/"
        "gesture_recognizer/float16/1/gesture_recognizer.task")
+
+
+def shape(points):
+    """3D chord / chain length is independent of hand rotation and scale."""
+    if len(points) != 21:
+        return ""
+    ratios = []
+    for i in (5, 9, 13, 17):
+        length = sum(dist(points[j], points[j+1]) for j in range(i, i+3))
+        if length < 1e-6:
+            return ""
+        ratios.append(dist(points[i], points[i+3]) / length)
+    index, middle, ring, little = ratios
+    if index >= .92 and middle < .84 and max(ring, little) < .88:
+        return "Index"
+    if max(ratios) < .81 and dist(points[4], points[9]) < .8 * dist(points[0], points[9]):
+        return "Fist"
+    return ""
 
 
 class Gate:
@@ -16,12 +35,15 @@ class Gate:
         self.armed = False
         self.count = 0
 
-    def step(self, label, score, ms):
+    def step(self, label, score, ms, geometry=""):
         if ms - self.last > 250 or not label or label == "Open_Palm":
             self.armed = False
             self.label = ""
         self.last = ms
-        if score < .80 or label not in ("Pointing_Up", "Victory"):
+        fallback = geometry == "Index" and label in ("None", "Pointing_Up")
+        if fallback:
+            label = "Pointing_Up"
+        if (not fallback and score < .80) or label not in ("Pointing_Up", "Victory") or geometry == "Fist":
             self.label = ""
             self.armed = False
             return
@@ -30,7 +52,7 @@ class Gate:
         self.count += 1
         if self.count < 3:
             return
-        if label == "Pointing_Up" and ms - self.start >= 120:
+        if label == "Pointing_Up" and ms - self.start >= (180 if fallback else 120):
             self.armed = True
             return "move"
         if label == "Victory" and self.armed and ms - self.start >= 450:
@@ -85,11 +107,17 @@ class Detector:
             if result.gestures and result.gestures[0]:
                 best = result.gestures[0][0]
                 label, score = best.category_name, best.score
-        action = self.gate.step(label, score, self.ms)
+        geometry = ""
+        if n == 1 and result.hand_world_landmarks and label in ("None", "Pointing_Up", "Closed_Fist"):
+            geometry = shape([(p.x, p.y, p.z) for p in result.hand_world_landmarks[0]])
+        action = self.gate.step(label, score, self.ms, geometry)
         self.clicks += int(action == "click")
         status = f"{label} {score:.0%}" if label else ("Dve ruky - pauza" if n else "Bez ruky")
-        cv2.putText(frame, f"{status} | {action or '-'} | V: {self.clicks}",
-                    (8, 58), cv2.FONT_HERSHEY_SIMPLEX, .62, (0, 240, 255), 2)
+        geo = {"Index": "ukazovak", "Fist": "past"}.get(geometry, "-")
+        for y, line in ((58, f"v2 AI: {status} | tvar: {geo}"),
+                        (84, f"Akcia: {action or '-'} | V: {self.clicks}")):
+            cv2.putText(frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 0, 0), 4)
+            cv2.putText(frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 240, 255), 1)
         return action, tip
 
 
@@ -119,3 +147,4 @@ def preview(camera):
 if __name__ == "__main__":
     import sys, os
     preview(int(sys.argv[1]) if len(sys.argv) > 1 else int(os.getenv("GESTA_CAMERA") or 0))
+

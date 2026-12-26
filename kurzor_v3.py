@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from gesta import Detector, Gate
 
-TITLE = "Gesta V3.1 | F8 pohyb | Esc koniec"
+TITLE = "Gesta V3.2 | F8 pohyb | Esc koniec"
 NAMES = ("VLAVO HORE", "VPRAVO HORE", "VLAVO DOLE", "VPRAVO DOLE")
 TARGETS = np.float32([[0,0], [1,0], [0,1], [1,1]])
 
@@ -120,13 +120,24 @@ def capture(samples, size):
     return point.astype(int).tolist()
 
 
+def send_click(win, prev):
+    if prev is None:
+        return "Bez ciela - najprv ukazovak"
+    current = POINT()
+    if not win.GetCursorPos(ctypes.byref(current)) or (current.x,current.y) != prev:
+        return "Mys sa pohla - klik zruseny"
+    win.mouse_event(2,0,0,0,0)
+    win.mouse_event(4,0,0,0,0)
+    return "KLIK ODOSLANY"
+
+
 def run(camera=0):
     win = ctypes.windll.user32
     win.SetProcessDPIAware()
     screen = (win.GetSystemMetrics(0), win.GetSystemMetrics(1))
     path = Path.home()/".johny-gesta"/f"rohy-v3-{camera}.json"
     detector = Detector()
-    detector.version = "V3.1"
+    detector.version = "V3.2"
     cap = cv2.VideoCapture(camera)
     motion = Motion(win)
     motion.worker.start()
@@ -136,6 +147,8 @@ def run(camera=0):
         stamp, fps = monotonic(), 0.
         samples, corners = deque(maxlen=5), []
         note = ""
+        feedback_until = 0
+        feedback = ""
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -185,7 +198,7 @@ def run(camera=0):
                            13, (0,255,255), 3)
             else:
                 status = "PAUZA | F8 zapni pohyb" if not active else (
-                    "POHYB + KLIK | K vypni klik" if clicks else "POHYB | K povol klik")
+                    "KLIK ZAPNUTY | K vypni" if clicks else "KLIK VYPNUTY | K zapni")
                 if action == "move" and tip:
                     point = project(matrix, tip, screen)
                     if point is not None:
@@ -197,12 +210,21 @@ def run(camera=0):
                         motion.freeze()
                 else:
                     prev = motion.freeze(keep=detector.gate.armed)
-                    if action == "click" and active and clicks and prev is not None:
-                        current = POINT()
-                        if win.GetCursorPos(ctypes.byref(current)) and (current.x,current.y) == prev:
-                            win.mouse_event(2,0,0,0,0)
-                            win.mouse_event(4,0,0,0,0)
-            info = f"V3.1 | {fps:.0f} FPS | filter {motion.mode} (1-3)"
+                    if action == "click" and active and clicks:
+                        feedback = send_click(win, prev)
+                        feedback_until = now + 1.2
+                if active and clicks:
+                    if now < feedback_until:
+                        note = feedback
+                    elif detector.gate.armed:
+                        note = f"Drz V: {detector.gate.progress} %"
+                    else:
+                        note = "Najprv ukazovak"
+                elif active:
+                    note = "Stlac K v tomto okne"
+                else:
+                    note = "Modry kruh ukazuje ciel"
+            info = f"V3.2 | {fps:.0f} FPS | filter {motion.mode} (1-3)"
             for idx, line in enumerate((status, info, "R nove rohy | F8 pauza | Esc koniec", note)):
                 y = 116 + 25*idx
                 cv2.putText(frame, line, (12,y), 0,.58,(0,0,0),4)

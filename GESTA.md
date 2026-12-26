@@ -10,6 +10,6 @@ V prostredí s nainštalovanými závislosťami pôvodného asistenta a MediaPip
 
 V okne AirCursor podrž ukazovák hore a stlač A postupne v štyroch pohodlných polohách ruky v obraze (vľavo hore, vpravo hore, vľavo dole, vpravo dole). R obnoví kalibráciu. Používa samostatný calibration_gesta.json. Pri zmene kamery zopakuj kalibráciu.
 
-Ukazovák hore posúva kurzor. Po zastavení na cieli prejdi priamo na V na aspoň 450 ms pre jeden ľavý klik. Minimálne skóre 80 %, aspoň tri snímky. Ostatné gestá pohyb zastavia. Tlačidlom Kurzor OFF vypneš sledovanie. Pôvodné hlasové funkcie môžu používať sieť.
+Ukazovák hore posúva kurzor. Po zastavení na cieli prejdi priamo na V na aspoň 450 ms pre jeden ľavý klik. Pri V je potrebné skóre aspoň 80 % a minimálne tri snímky. V2 pri None alebo Pointing_Up overuje aj vystretie ukazováka podľa 3D bodov a po 180 ms stabilného tvaru umožní pohyb aj pri nižšom skóre. Riadok AI uvádza pôvodný výsledok modelu. Riadok Akcia ukazuje rozhodnutie programu. Tvar past zastaví pohyb. Ostatné gestá pohyb zastavia. Tlačidlom Kurzor OFF vypneš sledovanie. Pôvodné hlasové funkcie môžu používať sieť.
 
 Model a dokumentácia https://ai.google.dev/edge/mediapipe/solutions/vision/gesture_recognizer

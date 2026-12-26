@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from tempfile import TemporaryDirectory
 import kurzor_v3 as k
 
@@ -43,8 +43,45 @@ class Corners(unittest.TestCase):
             win.GetSystemMetrics.side_effect=[1920,1080]
             detector.return_value.read.side_effect=[("move",p) for p in self.pts for _ in range(5)]+[("move",[320,240])]*3
             k.run()
-            self.assertEqual(win.SetCursorPos.call_count,2)
+            self.assertEqual(win.SetCursorPos.call_count,1)
             win.mouse_event.assert_not_called()
             path=k.Path(tmp)/".johny-gesta"/"rohy-v3-0.json"
             self.assertIsNotNone(k.load_profile(path,self.size))
             self.assertIsNone(k.load_profile(path,(800,600)))
+
+
+class MotionTest(unittest.TestCase):
+    def setUp(self):
+        self.win = Mock()
+        self.m = k.Motion(self.win)
+        self.m.feed((500,500),0)
+
+    def test_jitter(self):
+        for i in range(1,51):
+            self.m.feed((500+(-1)**i*6,502),i*.04)
+        self.win.SetCursorPos.assert_called_once_with(500,500)
+
+    def test_intermediate_positions(self):
+        self.m.feed((800,500),.04)
+        for i in range(1,5):
+            self.m.advance(.04+i*.008)
+        xs = [call.args[0] for call in self.win.SetCursorPos.call_args_list]
+        self.assertEqual(len(xs),5)
+        self.assertEqual(xs,sorted(set(xs)))
+        self.assertLessEqual(xs[-1],800)
+
+    def test_freeze_for_click(self):
+        self.m.feed((800,500),.04)
+        self.m.advance(.05)
+        target = self.m.freeze(True)
+        self.m.advance(.08)
+        self.assertEqual(self.m.freeze(),target)
+        self.assertIsNone(self.m.freeze())
+        self.assertEqual(self.win.SetCursorPos.call_count,2)
+
+    def test_stalled_camera(self):
+        self.m.feed((800,500),.04)
+        self.m.advance(.05)
+        self.m.advance(.2)
+        self.assertIsNone(self.m.last)
+        self.assertEqual(self.win.SetCursorPos.call_count,2)

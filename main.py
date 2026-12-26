@@ -2,7 +2,8 @@ import tkinter as tk
 import threading
 import cv2
 from queue import Queue
-from air_cursor import AirCursor
+import sys
+from air_cursor import AirCursor, GestureCursor
 from voice_commands import Cursor, voice_command_listener
 from config_manager import ConfigManager
 from gtts import gTTS
@@ -44,7 +45,7 @@ def run_cursor_tracking(air_cursor: AirCursor, cap: cv2.VideoCapture, queue: Que
 
             if not air_cursor.calibrated:
                 if finger_pos:
-                    cv2.putText(frame, f"Kalibrácia {len(air_cursor.calibration_sets) + 1}/3 - Bod {len(air_cursor.corners) + 1}/4",
+                    cv2.putText(frame, (f"A - bod {len(air_cursor.corners)+1}/4" if isinstance(air_cursor, GestureCursor) else f"Kalibracia {len(air_cursor.calibration_sets)+1}/3 - Bod {len(air_cursor.corners)+1}/4"),
                                 (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
         else:
             cv2.putText(frame, "Sledovanie kurzora je vypnuté", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
@@ -161,7 +162,7 @@ def main():
     config = ConfigManager()
     os.environ["GEMINI_API_KEY"] = config.get("gemini", "api_key")
     cap = cv2.VideoCapture(config.get("camera", "device_id"))
-    air_cursor = AirCursor()
+    air_cursor = GestureCursor() if "--gesta" in sys.argv else AirCursor()
     cursor = Cursor(air_cursor)
     root = tk.Tk()
     queue = Queue()
@@ -183,6 +184,8 @@ def main():
     voice_thread.start()
     root.mainloop()
     cursor_thread.join()
+    if isinstance(air_cursor, GestureCursor):
+        air_cursor.detector.model.close()
     voice_thread.join()
 
 if __name__ == "__main__":

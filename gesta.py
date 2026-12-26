@@ -114,7 +114,7 @@ class Detector:
         self.clicks += int(action == "click")
         status = f"{label} {score:.0%}" if label else ("Dve ruky - pauza" if n else "Bez ruky")
         geo = {"Index": "ukazovak", "Fist": "past"}.get(geometry, "-")
-        for y, line in ((58, f"v2 AI: {status} | tvar: {geo}"),
+        for y, line in ((58, f"{getattr(self, 'version', 'v2')} AI: {status} | tvar: {geo}"),
                         (84, f"Akcia: {action or '-'} | V: {self.clicks}")):
             cv2.putText(frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 0, 0), 4)
             cv2.putText(frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 240, 255), 1)

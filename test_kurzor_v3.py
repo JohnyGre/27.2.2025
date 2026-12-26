@@ -56,6 +56,35 @@ class MotionTest(unittest.TestCase):
         self.m = k.Motion(self.win)
         self.m.feed((500,500),0)
 
+    def test_transition_18fps(self):
+        gate = k.Gate()
+        def position(ptr):
+            ptr._obj.x,ptr._obj.y = 500,500
+            return True
+        self.win.GetCursorPos.side_effect = position
+        seq = [("Pointing_Up",.9,"Index")]*6 + [("None",.8,"")]*2
+        seq += [("Victory",.72,"V")]*5 + [("Victory",.53,"V")] + [("Victory",.74,"V")]*19
+        for i,(label,score,geo) in enumerate(seq):
+            action = gate.step(label,score,round(i*1000/18),geo)
+            if action == "move":
+                self.m.feed((500,500),i/18)
+            else:
+                prev = self.m.freeze(gate.armed)
+                if action == "click":
+                    self.assertEqual(k.send_click(self.win,prev),"KLIK ODOSLANY")
+        self.assertEqual([c.args[0] for c in self.win.mouse_event.call_args_list],[2,4])
+
+    def test_cancel_on_mouse_move(self):
+        self.win.GetCursorPos.return_value = True
+        k.send_click(self.win,(500,500))
+        k.send_click(self.win,None)
+        self.win.mouse_event.assert_not_called()
+
+    def test_long_transition(self):
+        gate = k.Gate()
+        for i,label in enumerate(["Pointing_Up"]*5+["None"]*6+["Victory"]*20):
+            self.assertNotEqual(gate.step(label,.92,i*56),"click")
+
     def test_jitter(self):
         for i in range(1,51):
             self.m.feed((500+(-1)**i*6,502),i*.04)

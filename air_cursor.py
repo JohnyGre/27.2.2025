@@ -182,6 +182,51 @@ class AirCursor:
             self.corners[2][1] != self.corners[0][1]
         )
 
+class GestureCursor(AirCursor):
+    """Optional one-camera backend used by main.py --gesta."""
+    def _setup_mediapipe(self):
+        from gesta import Detector
+        self.detector = Detector()
+        self.tip = None
+
+    def load_calibration_points(self):
+        self.calibration_file = Path("calibration_gesta.json")
+        super().load_calibration_points()
+        pyautogui.FAILSAFE = True
+
+    def toggle_tracking(self):
+        from gesta import Gate
+        self.detector.gate = Gate()
+        self.tip = None
+        return super().toggle_tracking()
+
+    def process_frame(self, frame):
+        action, tip = self.detector.read(frame)
+        self.tip = tip if action == "move" else None
+        if not self.calibrated:
+            self.detector.gate.armed = False
+        elif action == "click" and self.tracking_enabled and self.prev_cursor:
+            if tuple(pyautogui.position()) == tuple(self.prev_cursor):
+                pyautogui.click()
+        return self.tip
+
+    def auto_calibrate(self, frame):
+        if not self.tracking_enabled or not self.tip or self.calibrated:
+            return
+        self.corners.append(self.tip)
+        if len(self.corners) == 4:
+            tl, tr, bl, br = self.corners
+            if min(tr[0]-tl[0], br[0]-bl[0], bl[1]-tl[1], br[1]-tr[1]) < 60:
+                self.corners.clear()
+                logger.warning("Neplatne rohy, zopakuj kalibraciu.")
+                return
+            left, right = (tl[0]+bl[0])//2, (tr[0]+br[0])//2
+            top, bottom = (tl[1]+tr[1])//2, (bl[1]+br[1])//2
+            self.corners = [(left, top), (right, top), (left, bottom), (right, bottom)]
+            self.calibrated = True
+            self.save_calibration_points()
+
+
 if __name__ == "__main__":
     air_cursor = AirCursor()
     cap = cv2.VideoCapture(0)
